@@ -564,6 +564,8 @@ body {
 .addbar {
   position: sticky;
   bottom: 0;
+  /* Keyboard overlays the page (viewport meta); lift just the bar above it. */
+  transform: translateY(calc(-1 * var(--kb, 0px)));
   z-index: 30;
   display: flex;
   gap: var(--space-2);

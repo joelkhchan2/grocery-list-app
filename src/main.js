@@ -595,3 +595,15 @@ async function boot(attempt = 0) {
   }
 }
 boot();
+
+// Keyboard overlays the page instead of resizing it (viewport meta: interactive-widget=overlays-content).
+// Track its height so the add-bar can sit just above it while the list stays put.
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const syncKeyboard = () => {
+    const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    document.documentElement.style.setProperty("--kb", (kb > 80 ? kb : 0) + "px");
+  };
+  vv.addEventListener("resize", syncKeyboard);
+  vv.addEventListener("scroll", syncKeyboard);
+}
