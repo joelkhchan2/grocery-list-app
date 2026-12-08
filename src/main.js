@@ -597,13 +597,18 @@ async function boot(attempt = 0) {
 boot();
 
 // Keyboard overlays the page instead of resizing it (viewport meta: interactive-widget=overlays-content).
-// Track its height so the add-bar can sit just above it while the list stays put.
-if (window.visualViewport) {
-  const vv = window.visualViewport;
-  const syncKeyboard = () => {
-    const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-    document.documentElement.style.setProperty("--kb", (kb > 80 ? kb : 0) + "px");
-  };
-  vv.addEventListener("resize", syncKeyboard);
-  vv.addEventListener("scroll", syncKeyboard);
+// With overlays-content Chrome no longer shrinks visualViewport, so read the keyboard height from the
+// VirtualKeyboard API (fallback: visualViewport) and expose it as --kb; the add-bar rides above it.
+{
+  const root = document.documentElement.style;
+  const setKb = (px) => root.setProperty("--kb", (px > 80 ? px : 0) + "px");
+  if (navigator.virtualKeyboard) {
+    navigator.virtualKeyboard.overlaysContent = true;
+    navigator.virtualKeyboard.addEventListener("geometrychange", (e) => setKb(e.target.boundingRect.height));
+  } else if (window.visualViewport) {
+    const vv = window.visualViewport;
+    const sync = () => setKb(window.innerHeight - vv.height - vv.offsetTop);
+    vv.addEventListener("resize", sync);
+    vv.addEventListener("scroll", sync);
+  }
 }
