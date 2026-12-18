@@ -1,6 +1,7 @@
 import { getClient } from "./supabase.js";
 import { currentSession, signIn, signOut, renderSignIn } from "./auth.js";
 import * as db from "./db.js";
+import { FORMATS, downloadList, toText, copyText } from "./export.js";
 import { renderLists, renderListDetail, renderDeals, renderSuggestions, renderAppearance, showUndo, showSheet, showPrompt, showItemEditor, setMyStores } from "./ui.js";
 import { loadPrefs, savePrefs, applyTheme, applyCustom, resolveActive } from "./theme.js";
 import { isSelfEcho, selfEchoKey, bySortOrder, shouldDeferRefresh } from "./model.js";
@@ -408,6 +409,27 @@ const handlers = {
   onSetTargetUnit: (it, unit) => mutate(() => db.updateItem(client, it.id, { target_unit: unit || null }), [it.id]),
   onSetMatchKeywords: (it, v) => mutate(() => db.updateItem(client, it.id, { match_keywords: (v || "").trim() || null }), [it.id]),
   onSetExcludeKeywords: (it, v) => mutate(() => db.updateItem(client, it.id, { negative_keywords: (v || "").trim() || null }), [it.id]),
+  onExportList: (list) => {
+    const copy = {
+      label: "Copy to clipboard (text)",
+      onClick: async () => {
+        try {
+          const items = bySortOrder(await db.fetchItems(client, list.id));
+          await copyText(toText(list, items));
+          setStatus("List copied to clipboard");
+        } catch (e) { setStatus("Copy failed: " + (e.message || e)); }
+      },
+    };
+    showSheet(`Export "${list.name}"`, [copy, ...Object.entries(FORMATS).map(([fmt, f]) => ({
+      label: f.label,
+      onClick: async () => {
+        try {
+          const items = bySortOrder(await db.fetchItems(client, list.id));
+          downloadList(list, items, fmt);
+        } catch (e) { setStatus("Export failed: " + (e.message || e)); }
+      },
+    }))]);
+  },
   onListMenu: (list) => {
     const opts = [
       { label: "Rename list", onClick: () => showPrompt("Rename list", list.name, (v) => {
@@ -416,6 +438,7 @@ const handlers = {
         }) },
       { label: "Duplicate list", onClick: () => handlers.onDuplicateList(list.id) },
       { label: "Save as template", onClick: () => handlers.onSaveTemplate(list.id) },
+      { label: "Export…", onClick: () => handlers.onExportList(list) },
     ];
     // Reorder fallback for lists (drag handle is the primary path). Lists are always
     // manually ordered, so this isn't gated on sortMode.
