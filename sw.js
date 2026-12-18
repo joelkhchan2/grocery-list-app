@@ -1,4 +1,4 @@
-const SHELL = "shell-v58";
+const SHELL = "shell-v59";
 // App-shell cache (same-origin) is NETWORK-FIRST: always try the latest, fall back to cache
 // offline. RUNTIME is a long-lived CACHE-FIRST store for static CDN libs (esm.sh) + web fonts,
 // so the app boots even when esm.sh is slow/unreachable and repeat loads skip the network for
@@ -8,7 +8,7 @@ const CDN_HOSTS = ["esm.sh", "fonts.googleapis.com", "fonts.gstatic.com"];
 const ASSETS = [
   "./", "./index.html", "./manifest.webmanifest", "./config.js",
   "./src/style.css", "./src/main.js", "./src/supabase.js", "./src/db.js",
-  "./src/model.js", "./src/auth.js", "./src/ui.js", "./src/theme.js", "./src/category.js"
+  "./src/model.js", "./src/auth.js", "./src/ui.js", "./src/theme.js", "./src/category.js", "./src/export.js"
 ];
 
 self.addEventListener("install", (e) => e.waitUntil(
