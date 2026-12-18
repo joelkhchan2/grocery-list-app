@@ -23,3 +23,13 @@ test("json is valid and complete", () => {
   assert.equal(j.items[1].checked, true);
 });
 test("filename is sanitised", () => assert.equal(exportFilename("Costco/Trip #1", "csv"), "Costco-Trip-1.csv"));
+
+import { toText } from "../src/export.js";
+test("text groups by category, collects ticked under In cart, stays plain", () => {
+  const t = toText({ name: "Weekly" }, [
+    { name: "Milk", amount: "2", unit: "L", store: "Aldi", note: "organic", checked: false },
+    { name: "Bread", amount: "1", checked: true },
+  ]);
+  assert.match(t, /^Weekly\n\n[^\n]+\n- Milk — 2 L @ Aldi \(organic\)\n\nIn cart\n- Bread — 1\n$/);
+  assert.equal(toText({ name: "X" }, []), "X\n\n(empty)\n");
+});

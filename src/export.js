@@ -49,6 +49,42 @@ export function toJson(list, items) {
   }, null, 2) + "\n";
 }
 
+// Plain text for pasting into a message/note: items grouped by category (in order of first
+// appearance), ticked items collected under "In cart". No markup, so it reads the same anywhere.
+export function toText(list, items) {
+  const line = (r) => {
+    const qty = [r.amount, r.unit].filter(Boolean).join(" ");
+    return `- ${r.name}${qty ? ` — ${qty}` : ""}${r.store ? ` @ ${r.store}` : ""}${r.note ? ` (${r.note})` : ""}`
+      .replace(/\s*\r?\n\s*/g, " ");
+  };
+  const groups = new Map();
+  const done = [];
+  for (const it of items) {
+    const r = rowOf(it);
+    if (r.checked) { done.push(r); continue; }
+    if (!groups.has(r.category)) groups.set(r.category, []);
+    groups.get(r.category).push(r);
+  }
+  const out = [String(list.name ?? "").trim() || "Grocery list"];
+  for (const [cat, rows] of groups) out.push("", cat, ...rows.map(line));
+  if (done.length) out.push("", "In cart", ...done.map(line));
+  if (!groups.size && !done.length) out.push("", "(empty)");
+  return out.join("\n") + "\n";
+}
+
+export async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return;
+  } catch { /* insecure context / permission denied: fall back below */ }
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+  document.body.append(ta); ta.select();
+  const ok = document.execCommand("copy");
+  ta.remove();
+  if (!ok) throw new Error("clipboard unavailable");
+}
+
 export const FORMATS = {
   csv: { label: "CSV (.csv)", mime: "text/csv;charset=utf-8", build: (l, i) => toCsv(i) },
   md: { label: "Markdown (.md)", mime: "text/markdown;charset=utf-8", build: toMarkdown },

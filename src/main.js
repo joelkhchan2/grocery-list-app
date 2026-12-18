@@ -1,7 +1,7 @@
 import { getClient } from "./supabase.js";
 import { currentSession, signIn, signOut, renderSignIn } from "./auth.js";
 import * as db from "./db.js";
-import { FORMATS, downloadList } from "./export.js";
+import { FORMATS, downloadList, toText, copyText } from "./export.js";
 import { renderLists, renderListDetail, renderDeals, renderSuggestions, renderAppearance, showUndo, showSheet, showPrompt, showItemEditor, setMyStores } from "./ui.js";
 import { loadPrefs, savePrefs, applyTheme, applyCustom, resolveActive } from "./theme.js";
 import { isSelfEcho, selfEchoKey, bySortOrder, shouldDeferRefresh } from "./model.js";
@@ -410,15 +410,25 @@ const handlers = {
   onSetMatchKeywords: (it, v) => mutate(() => db.updateItem(client, it.id, { match_keywords: (v || "").trim() || null }), [it.id]),
   onSetExcludeKeywords: (it, v) => mutate(() => db.updateItem(client, it.id, { negative_keywords: (v || "").trim() || null }), [it.id]),
   onExportList: (list) => {
-    showSheet(`Export "${list.name}"`, Object.entries(FORMATS).map(([fmt, f]) => ({
+    const copy = {
+      label: "Copy to clipboard (text)",
+      onClick: async () => {
+        try {
+          const items = bySortOrder(await db.fetchItems(client, list.id));
+          await copyText(toText(list, items));
+          setStatus("List copied to clipboard");
+        } catch (e) { setStatus("Copy failed: " + (e.message || e)); }
+      },
+    };
+    showSheet(`Export "${list.name}"`, [copy, ...Object.entries(FORMATS).map(([fmt, f]) => ({
       label: f.label,
       onClick: async () => {
         try {
           const items = bySortOrder(await db.fetchItems(client, list.id));
           downloadList(list, items, fmt);
-        } catch (e) { paintStatus("Export failed: " + (e.message || e), true); }
+        } catch (e) { setStatus("Export failed: " + (e.message || e)); }
       },
-    })));
+    }))]);
   },
   onListMenu: (list) => {
     const opts = [
