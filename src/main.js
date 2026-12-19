@@ -39,8 +39,8 @@ mq.addEventListener("change", () => {
 });
 
 let addQueryTimer = null;           // debounce for autocomplete queries
-let sortMode = "manual";            // per-device list sort/group: manual | alpha | store | category
-try { sortMode = localStorage.getItem("glSort") || "manual"; } catch { /* private mode */ }
+let sortMode = "category";          // per-device list sort/group: manual | alpha | store | category
+try { sortMode = localStorage.getItem("glSort") || "category"; } catch { /* private mode */ }
 let haptics = true;                 // per-device: vibrate on check / drag (where supported)
 try { haptics = localStorage.getItem("glHaptics") !== "0"; } catch { /* private mode */ }
 try { const s = localStorage.getItem("glMyStores"); if (s) setMyStores(JSON.parse(s)); } catch { /* private mode */ }
