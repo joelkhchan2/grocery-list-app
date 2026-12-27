@@ -8,7 +8,7 @@ import { MEMBERS } from "../config.js";
 
 // Shown at the bottom of Settings so the loaded version is easy to confirm after a deploy.
 // KEEP IN SYNC with the SHELL constant in sw.js (bump both together on each release).
-export const APP_VERSION = "v61";
+export const APP_VERSION = "v62";
 
 // Tiny element helper. `text` is safe (textContent). Structural strings are author-controlled.
 // `on` is a map of event → handler; `dataset`/`style` are shallow-assigned; any other key is an attribute.
@@ -34,6 +34,7 @@ function itemCountLabel(n) {
 const ICONS = {
   settings: '<circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>',
   back: '<polyline points="15 18 9 12 15 6"></polyline>',
+  undo: '<polyline points="9 14 4 9 9 4"></polyline><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path>',
   more: '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"></circle><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"></circle><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"></circle>',
   drag: '<circle cx="9" cy="5" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="9" cy="12" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="9" cy="19" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="15" cy="5" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="15" cy="19" r="1.5" fill="currentColor" stroke="none"></circle>',
   bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path>',
@@ -622,6 +623,11 @@ export function renderListDetail(mount, list, items, handlers, sortMode = "manua
       on: { click: () => handlers.onBack() },
     }, icon("back")),
     el("h1", { text: list.name }),
+    el("button", {
+      type: "button", class: "icon-btn", "aria-label": "Undo", title: "Undo last change",
+      disabled: handlers.canUndo(list.id) ? null : "",
+      on: { click: () => handlers.onUndo() },
+    }, icon("undo")),
     el("button", {
       type: "button", class: "icon-btn", "aria-label": "Settings",
       on: { click: () => handlers.onOpenSettings() },

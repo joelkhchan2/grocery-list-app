@@ -5,6 +5,7 @@ import { FORMATS, downloadList, toText, copyText } from "./export.js";
 import { renderLists, renderListDetail, renderDeals, renderSuggestions, renderAppearance, showUndo, showSheet, showPrompt, showItemEditor, setMyStores } from "./ui.js";
 import { loadPrefs, savePrefs, applyTheme, applyCustom, resolveActive } from "./theme.js";
 import { isSelfEcho, selfEchoKey, bySortOrder, shouldDeferRefresh } from "./model.js";
+import { createUndo } from "./undo.js";
 
 const app = document.getElementById("app");
 const statusEl = document.getElementById("status");
@@ -242,7 +243,37 @@ function moveOpts(id, orderedIds, apply) {
   return opts;
 }
 
+const undo = createUndo();
+
+// Run a claimed undo (no-op if the entry was already used).
+function runUndo(entry) {
+  const run = undo.take(entry);
+  if (!run) return;
+  renderFromMemory();                                 // grey the button out straight away
+  return mutate(run);
+}
+
+// Add an item and remember how to take it back.
+function addWithUndo(fields, patch) {
+  const listId = state.listId;
+  const order = undo.reserve();
+  return mutate(async () => {
+    let row = await db.addItem(client, listId, fields);
+    undo.record(listId, () => db.deleteItem(client, row.id), order);
+    if (patch) row = await db.updateItem(client, row.id, patch);
+    return row;
+  });
+}
+
+// Check all / Uncheck all: every id passed had the opposite state, so undo flips them back.
+function setChecked(ids, checked) {
+  undo.record(state.listId, () => db.checkItems(client, ids, !checked));
+  return mutate(() => db.checkItems(client, ids, checked));
+}
+
 const handlers = {
+  canUndo: (listId) => undo.has(listId),
+  onUndo: () => runUndo(),
   onOpenList: (id) => { storeFilter = null; pushView("detail", id); },
   onSetStoreFilter: (v) => { storeFilter = v; refresh(); },
   onOpenSettings: () => pushView("settings"),
@@ -253,21 +284,19 @@ const handlers = {
   onDeleteList: (id) => mutate(() => db.deleteList(client, id), [id]),
   onAddItem: (name) => {
     clearTimeout(addQueryTimer);
-    mutate(() => db.addItem(client, state.listId, { name, amount: "1", note: null }));
+    addWithUndo({ name, amount: "1", note: null });
   },
   onNewWatchList: (name) => mutate(() => db.createList(client, { name, is_watchlist: true })),
   onAddWatchItem: (name) => {
     const n = (name || "").trim();
     if (!n) return;
     // A watch-list item is a standing watch: create it, then flag watch=true so it feeds the watcher.
-    mutate(async () => {
-      const row = await db.addItem(client, state.listId, { name: n, amount: "1", note: null });
-      return row && row.id ? db.updateItem(client, row.id, { watch: true }) : row;
-    });
+    addWithUndo({ name: n, amount: "1", note: null }, { watch: true });
   },
   onToggleCheck: (it) => {
     haptic(8);
     const next = !it.checked;
+    undo.record(state.listId, () => db.updateItem(client, it.id, { checked: !next }));
     const t = lastItems.find(i => i.id === it.id);
     if (t) { t.checked = next; const y = window.scrollY; renderFromMemory(); window.scrollTo(0, y); }  // instant
     return mutateBg(() => db.updateItem(client, it.id, { checked: next }));
@@ -308,24 +337,29 @@ const handlers = {
   // Editor commits every field at once (name, emoji, amount, unit, note, store, watch, target).
   onSaveItem: (it, patch) => mutate(() => db.updateItem(client, it.id, patch), [it.id]),
   onDeleteItem: (it) => {
+    const entry = undo.record(state.listId, () => db.reinsertItem(client, it));
     mutate(() => db.deleteItem(client, it.id), [it.id]);
     // reinsertItem (not addItem) preserves watch/checked/sort_order so an undone watch still feeds the watcher.
-    showUndo(document.body, it.name, () => mutate(() => db.reinsertItem(client, it)));
+    showUndo(document.body, it.name, () => runUndo(entry));
   },
   onClearChecked: (items) => {
     // `items` is the currently VISIBLE set (store-filtered by the caller). Only checked,
     // non-watch items are removed; offer a batch Undo.
     const removable = items.filter((i) => i.checked && !i.watch);
     if (!removable.length) return;
+    const entry = undo.record(state.listId, () => db.reinsertItems(client, removable));
     mutate(() => db.clearChecked(client, items), removable.map((i) => i.id));
     showUndo(document.body, `${removable.length} item${removable.length === 1 ? "" : "s"}`,
-      () => mutate(() => db.reinsertItems(client, removable)));
+      () => runUndo(entry));
   },
-  onCheckAll: (ids) => mutate(() => db.checkItems(client, ids, true), ids || []),
-  onUncheckAll: (ids) => mutate(() => db.checkItems(client, ids, false), ids || []),
+  onCheckAll: (ids) => setChecked(ids, true),
+  onUncheckAll: (ids) => setChecked(ids, false),
   onReorder: (ids) => mutate(() => db.reorderItems(client, ids), ids),
   onReorderLists: (ids) => mutate(() => db.reorderLists(client, ids), ids),
-  onMoveItem: (it, listId) => mutate(() => db.moveItem(client, it.id, listId), [it.id]),
+  onMoveItem: (it, listId) => {
+    undo.clear();                                     // undoing an earlier add would delete it over there
+    return mutate(() => db.moveItem(client, it.id, listId), [it.id]);
+  },
   onDuplicateList: (id) => mutate(() => db.duplicateList(client, id)),
   onSaveTemplate: (id) => mutate(() => db.saveAsTemplate(client, id)),
   onUseTemplate: (id) => mutate(() => db.useTemplate(client, id)),
@@ -461,8 +495,7 @@ const handlers = {
   },
   onPickSuggestion: (row) => {
     clearTimeout(addQueryTimer);
-    mutate(() => db.addItem(client, state.listId,
-      { name: row.name, amount: row.last_amount || "1", note: row.last_note || null }));
+    addWithUndo({ name: row.name, amount: row.last_amount || "1", note: row.last_note || null });
   },
   onPickTheme: (key) => {
     prefs = { ...prefs, theme: key };

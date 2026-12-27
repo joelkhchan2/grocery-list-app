@@ -250,6 +250,7 @@ body {
 }
 .icon-btn { color: var(--tx); }
 .icon-btn.danger { color: var(--danger); }
+.icon-btn:disabled { opacity: 0.35; cursor: default; }
 
 /* ── Scroll region for cards ─────────────────────────────────────────── */
 .list {
