@@ -249,6 +249,7 @@ const undo = createUndo();
 function runUndo(entry) {
   const run = undo.take(entry);
   if (!run) return;
+  document.querySelector(".undo")?.remove();          // its delete may be what was just undone
   renderFromMemory();                                 // grey the button out straight away
   return mutate(run);
 }
