@@ -8,7 +8,7 @@ import { MEMBERS } from "../config.js";
 
 // Shown at the bottom of Settings so the loaded version is easy to confirm after a deploy.
 // KEEP IN SYNC with the SHELL constant in sw.js (bump both together on each release).
-export const APP_VERSION = "v60";
+export const APP_VERSION = "v61";
 
 // Tiny element helper. `text` is safe (textContent). Structural strings are author-controlled.
 // `on` is a map of event → handler; `dataset`/`style` are shallow-assigned; any other key is an attribute.
@@ -430,9 +430,9 @@ function enableHandleReorder(zone, onReorder) {
 
 // ── Lists home ─────────────────────────────────────────────────────────────
 export function renderLists(mount, lists, templates, handlers, dealInfo = null) {
-  mount.textContent = "";
+  const screen = startScreen(mount, "lists");
 
-  mount.append(el("div", { class: "bar" },
+  screen.append(el("div", { class: "bar" },
     el("h1", { text: "Our Grocery Lists" }),
     el("button", {
       type: "button", class: "icon-btn", "aria-label": "Settings",
@@ -542,9 +542,9 @@ export function renderLists(mount, lists, templates, handlers, dealInfo = null) 
       }),
     },
   }));
-  mount.append(listEl);
+  screen.append(listEl);
 
-  mount.append(makeAddBar("New list…", "＋ New list", {
+  screen.addBar(makeAddBar("New list…", "＋ New list", {
     onSubmit: (name) => handlers.onNewList(name),
   }));
 }
@@ -614,9 +614,9 @@ export function renderDeals(mount, deals, handlers) {
 
 // ── List detail ─────────────────────────────────────────────────────────────
 export function renderListDetail(mount, list, items, handlers, sortMode = "manual", usuals = [], storeFilter = null) {
-  mount.textContent = "";
+  const screen = startScreen(mount, `list:${list.id}`);
 
-  mount.append(el("div", { class: "bar" },
+  screen.append(el("div", { class: "bar" },
     el("button", {
       type: "button", class: "icon-btn", "aria-label": "Back",
       on: { click: () => handlers.onBack() },
@@ -640,8 +640,8 @@ export function renderListDetail(mount, list, items, handlers, sortMode = "manua
       watchEl.append(zone);
       enableHandleReorder(zone, (ids) => handlers.onReorder(ids));
     }
-    mount.append(watchEl);
-    mount.append(makeAddBar("Add a watch…", "＋", {
+    screen.append(watchEl);
+    screen.addBar(makeAddBar("Add a watch…", "＋", {
       onSubmit: (name) => handlers.onAddWatchItem(name),
     }));
     return;
@@ -750,9 +750,9 @@ export function renderListDetail(mount, list, items, handlers, sortMode = "manua
         body));
     }
   }
-  mount.append(listEl);
+  screen.append(listEl);
 
-  mount.append(makeAddBar("Add item…", "＋", {
+  screen.addBar(makeAddBar("Add item…", "＋", {
     withSuggest: true,
     onInput: (value) => handlers.onAddQuery(value),
     onSubmit: (name) => handlers.onAddItem(name),
@@ -979,6 +979,22 @@ function buildWatchRow(item, handlers) {
   }, main, del);
 }
 
+// Clear the screen for a re-render, but leave this screen's add-bar in the DOM: removing a
+// focused input closes the keyboard, and it would also lose half-typed text.
+function startScreen(mount, key) {
+  let bar = [...mount.children].find((n) => n.classList.contains("addbar") && n.dataset.screen === key) || null;
+  for (const n of [...mount.childNodes]) if (n !== bar) n.remove();
+  return {
+    append: (node) => mount.insertBefore(node, bar),
+    addBar: (node) => {
+      if (bar) return;                      // same screen: the existing bar stays
+      node.dataset.screen = key;
+      mount.append(node);
+      bar = node;
+    },
+  };
+}
+
 // Sticky bottom add-bar. When `withSuggest`, embeds a persistent #suggest dropdown container
 // that renderSuggestions() targets directly (so the <input> element — and its focus/caret —
 // survive suggestion updates while typing).
@@ -994,11 +1010,17 @@ function makeAddBar(placeholder, buttonLabel, { onSubmit, onInput, withSuggest }
     e.preventDefault();
     const name = input.value.trim();
     if (!name) return;
-    input.value = "";
-    clearSuggest();
+    closeAddBar(input);
     onSubmit(name);
   });
   return form;
+}
+
+// After an add: empty the field, drop suggestions, and dismiss the keyboard.
+function closeAddBar(input) {
+  input.value = "";
+  clearSuggest();
+  input.blur();
 }
 
 function clearSuggest() {
@@ -1022,7 +1044,7 @@ export function renderSuggestions(rows, onPick) {
   for (const row of rows) {
     const item = el("button", {
       type: "button", class: "suggest-item",
-      on: { click: () => onPick(row) },
+      on: { click: () => { closeAddBar(box.parentElement.querySelector("input")); onPick(row); } },
     }, el("span", { class: "name", text: row.name }));
     if (row.last_amount != null && String(row.last_amount).trim() !== "") {
       item.append(el("span", { class: "count", text: String(row.last_amount) }));

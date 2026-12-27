@@ -15,7 +15,6 @@ let lastLists = [];                 // most recent fetchLists result (for move-t
 let lastItems = [];                 // most recent list-detail items (also the optimistic in-memory copy)
 let lastUsuals = [];                // cached "your usuals" so an optimistic re-render needs no fetch
 let storeFilter = null;             // transient: filter list detail to one store (null = all)
-let refocusAddBar = false;          // after an add, keep the add-bar focused so the keyboard stays open
 let realtimeTimer = null;           // debounce for realtime-driven refreshes
 let realtimeOn = false;             // true once subscribeRealtime() has run (i.e. we're signed in)
 let everSubscribed = false;         // lets a RE-join (vs. the first) trigger a catch-up refetch
@@ -188,21 +187,17 @@ async function doRender() {
   }
 }
 
-// Full refresh = fetch + render, but preserve scroll position and (after an add) the add-bar
-// focus, so a re-render doesn't snap to top or drop the keyboard.
+// Full refresh = fetch + render, preserving scroll position so a re-render doesn't snap to top.
+// (The add-bar itself survives re-renders — see startScreen in ui.js.)
 async function refresh() {
   const y = window.scrollY;
   const prevView = state.view;
   await doRender();
   if (state.view === prevView) window.scrollTo(0, y);
-  if (refocusAddBar) {
-    refocusAddBar = false;
-    if (state.view === "detail") { const inp = app.querySelector(".addbar input"); if (inp) inp.focus(); }
-  }
 }
 
 // Don't clobber typed text or an in-progress drag with a realtime refresh. An EMPTY focused
-// input (e.g. the add-bar, kept focused after every add) doesn't count — see shouldDeferRefresh.
+// input (e.g. a tapped but untouched add-bar) doesn't count — see shouldDeferRefresh.
 function isBusy() {
   const a = document.activeElement;
   const typing = !!a && app.contains(a) && (a.tagName === "INPUT" || a.tagName === "TEXTAREA");
@@ -218,9 +213,6 @@ function scheduleRefresh() {
   clearTimeout(realtimeTimer);
   realtimeTimer = setTimeout(() => {
     if (isBusy()) { scheduleRefresh(); return; }
-    // If the (empty) add-bar has focus, put it back after the re-render so the keyboard stays up.
-    const a = document.activeElement;
-    if (a && a.closest && a.closest(".addbar")) refocusAddBar = true;
     refresh();
   }, 300);
 }
@@ -261,7 +253,6 @@ const handlers = {
   onDeleteList: (id) => mutate(() => db.deleteList(client, id), [id]),
   onAddItem: (name) => {
     clearTimeout(addQueryTimer);
-    refocusAddBar = true;                              // keep the keyboard up for the next item
     mutate(() => db.addItem(client, state.listId, { name, amount: "1", note: null }));
   },
   onNewWatchList: (name) => mutate(() => db.createList(client, { name, is_watchlist: true })),
@@ -470,7 +461,6 @@ const handlers = {
   },
   onPickSuggestion: (row) => {
     clearTimeout(addQueryTimer);
-    refocusAddBar = true;
     mutate(() => db.addItem(client, state.listId,
       { name: row.name, amount: row.last_amount || "1", note: row.last_note || null }));
   },
@@ -621,10 +611,20 @@ boot();
 
 // Keyboard overlays the page instead of resizing it (viewport meta: interactive-widget=overlays-content).
 // With overlays-content Chrome no longer shrinks visualViewport, so read the keyboard height from the
-// VirtualKeyboard API (fallback: visualViewport) and expose it as --kb; the add-bar rides above it.
+// VirtualKeyboard API (fallback: visualViewport) and expose it as --kb; the CSS pads the page by it.
 {
   const root = document.documentElement.style;
-  const setKb = (px) => root.setProperty("--kb", (px > 80 ? px : 0) + "px");
+  let open = false;
+  const setKb = (px) => {
+    const kb = px > 80 ? px : 0;
+    root.setProperty("--kb", kb + "px");
+    document.documentElement.classList.toggle("kb", kb > 0);
+    // On opening for the add-bar, jump to the end so the last item sits right above it.
+    if (kb && !open && document.activeElement?.closest(".addbar")) {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+    }
+    open = kb > 0;
+  };
   if (navigator.virtualKeyboard) {
     navigator.virtualKeyboard.overlaysContent = true;
     navigator.virtualKeyboard.addEventListener("geometrychange", (e) => setKb(e.target.boundingRect.height));
