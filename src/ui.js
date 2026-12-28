@@ -8,7 +8,7 @@ import { MEMBERS } from "../config.js";
 
 // Shown at the bottom of Settings so the loaded version is easy to confirm after a deploy.
 // KEEP IN SYNC with the SHELL constant in sw.js (bump both together on each release).
-export const APP_VERSION = "v63";
+export const APP_VERSION = "v64";
 
 // Tiny element helper. `text` is safe (textContent). Structural strings are author-controlled.
 // `on` is a map of event → handler; `dataset`/`style` are shallow-assigned; any other key is an attribute.
@@ -74,10 +74,12 @@ try { doneGroupOpen = localStorage.getItem("glDoneOpen") === "1"; } catch { /* p
 
 
 // Append collapsible <details> sections for pre-built groups to a container.
-function appendGroups(listEl, groups, handlers) {
+// With `drag`, rows reorder within their own group (a row's group comes from its name/store).
+function appendGroups(listEl, groups, handlers, drag) {
   for (const grp of groups) {
     const body = el("div", { class: "store-group-body" });
-    for (const item of grp.items) body.append(buildItemRow(item, handlers));
+    for (const item of grp.items) body.append(buildItemRow(item, handlers, { drag }));
+    if (drag) enableHandleReorder(body, (ids) => handlers.onReorder(ids));
     listEl.append(el("details", { class: "store-group", open: "" },
       el("summary", { class: "store-summary" },
         el("span", { text: grp.label }),
@@ -614,7 +616,8 @@ export function renderDeals(mount, deals, handlers) {
 }
 
 // ── List detail ─────────────────────────────────────────────────────────────
-export function renderListDetail(mount, list, items, handlers, sortMode = "manual", usuals = [], storeFilter = null) {
+export function renderListDetail(mount, list, items, handlers, view = {}, usuals = [], storeFilter = null) {
+  const { group = "none", order = "manual", category = null } = view;
   const screen = startScreen(mount, `list:${list.id}`);
 
   screen.append(el("div", { class: "bar" },
@@ -659,19 +662,28 @@ export function renderListDetail(mount, list, items, handlers, sortMode = "manua
   } else {
     // Store filter (null = all stores; "" = items with no store; else a store name).
     const inStore = (i) => storeFilter == null || (storeFilter === "" ? !i.store : i.store === storeFilter);
-    const active = items.filter((i) => !i.checked && inStore(i));
-    const done = items.filter((i) => i.checked && inStore(i));
+    const present = new Set(items.map((i) => categoryOf(i.name)));
+    const categories = CATEGORY_ORDER.filter((c) => present.has(c));
+    const cat = present.has(category) ? category : null;   // a category that has emptied shows all
+    const visible = (i) => inStore(i) && (cat == null || categoryOf(i.name) === cat);
+    const active = items.filter((i) => !i.checked && visible(i));
+    const done = items.filter((i) => i.checked && visible(i));
     const storesPresent = [...new Set(items.map((i) => i.store).filter(Boolean))].sort();
     const hasNoStore = items.some((i) => !i.store);
 
-    // Controls: sort/group selector + client-side filter box.
-    const sortSel = el("select", { class: "sort-select", "aria-label": "Sort" },
-      el("option", { value: "manual", text: "Manual order" }),
-      el("option", { value: "alpha", text: "A–Z" }),
-      el("option", { value: "store", text: "By store" }),
-      el("option", { value: "category", text: "By category" }));
-    sortSel.value = sortMode;
-    sortSel.addEventListener("change", () => handlers.onSetSort(sortSel.value));
+    // Controls: grouping and ordering are independent, plus a client-side filter box.
+    const select = (label, value, options, onChange) => {
+      const sel = el("select", { class: "sort-select", "aria-label": label },
+        ...options.map(([v, text]) => el("option", { value: v, text })));
+      sel.value = value;
+      sel.addEventListener("change", () => onChange(sel.value));
+      return sel;
+    };
+    const groupSel = select("Group by", group,
+      [["none", "No grouping"], ["category", "By category"], ["store", "By store"]],
+      (v) => handlers.onSetGroup(v));
+    const orderSel = select("Order", order, [["manual", "Manual order"], ["alpha", "A–Z"]],
+      (v) => handlers.onSetOrder(v));
 
     const filter = el("input", {
       type: "search", class: "filter-input", placeholder: "Filter items…", "aria-label": "Filter items",
@@ -686,7 +698,7 @@ export function renderListDetail(mount, list, items, handlers, sortMode = "manua
         grp.classList.toggle("filtered-out", !anyVisible);
       }
     });
-    listEl.append(el("div", { class: "list-controls" }, sortSel, filter));
+    listEl.append(el("div", { class: "list-controls" }, groupSel, orderSel, filter));
 
     // Store filter chips — only when items span 2+ store buckets. Filters to one store.
     if (storesPresent.length + (hasNoStore ? 1 : 0) >= 2) {
@@ -698,6 +710,18 @@ export function renderListDetail(mount, list, items, handlers, sortMode = "manua
       chips.append(chip("All", null));
       for (const s of storesPresent) chips.append(chip(s, s));
       if (hasNoStore) chips.append(chip("No store", ""));
+      listEl.append(chips);
+    }
+
+    // Category filter chips — only when items span 2+ categories. Combines with the store filter.
+    if (categories.length >= 2) {
+      const chips = el("div", { class: "store-filter category-filter" });
+      const chip = (label, val) => el("button", {
+        type: "button", class: cat === val ? "sf-chip on" : "sf-chip", text: label,
+        on: { click: () => handlers.onSetCategoryFilter(val) },
+      });
+      chips.append(chip("All categories", null));
+      for (const c of categories) chips.append(chip(c, c));
       listEl.append(chips);
     }
 
@@ -717,19 +741,19 @@ export function renderListDetail(mount, list, items, handlers, sortMode = "manua
     }
     if (bulk.children.length) listEl.append(bulk);
 
-    // Active items, per sort mode. Manual mode allows drag-to-reorder via the handle.
-    if (sortMode === "store") {
-      appendGroups(listEl, groupActiveByStore(bySortOrder(active)), handlers);
-    } else if (sortMode === "category") {
-      appendGroups(listEl, groupActiveByCategory(bySortOrder(active)), handlers);
-    } else if (sortMode === "alpha") {
-      const ordered = [...active].sort((a, b) => String(a.name).localeCompare(String(b.name)));
-      for (const item of ordered) listEl.append(buildItemRow(item, handlers));
+    // Active items: order first, then group. Manual order allows drag-to-reorder via the handle.
+    const drag = order === "manual";
+    const ordered = drag ? bySortOrder(active)
+      : [...active].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    if (group === "store") {
+      appendGroups(listEl, groupActiveByStore(ordered), handlers, drag);
+    } else if (group === "category") {
+      appendGroups(listEl, groupActiveByCategory(ordered), handlers, drag);
     } else {
       const zone = el("div", { class: "reorder-zone" });
-      for (const item of bySortOrder(active)) zone.append(buildItemRow(item, handlers, { drag: true }));
+      for (const item of ordered) zone.append(buildItemRow(item, handlers, { drag }));
       listEl.append(zone);
-      enableHandleReorder(zone, (ids) => handlers.onReorder(ids));
+      if (drag) enableHandleReorder(zone, (ids) => handlers.onReorder(ids));
     }
 
     if (done.length) {
