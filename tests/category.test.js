@@ -49,3 +49,14 @@ test("categoryOf matches whole words and lets the actual thing win", () => {
   };
   for (const [name, cat] of Object.entries(cases)) assert.equal(categoryOf(name), cat, name);
 });
+
+test("categoryOf handles preparation words, qualifiers and set phrases", () => {
+  const cases = {
+    "Dried basil": "Pantry", "Fresh basil": "Produce", "Canned tomatoes": "Pantry",
+    "Garlic powder": "Pantry", "Aluminum tray for ham": "Household", "Beef broth, salt reduced": "Pantry",
+    "Medium freezer bags": "Household", "Pizza pops": "Frozen", "Baking soda": "Pantry",
+    "Jalapeño hummus": "Deli & Prepared", "3 in 1 milk tea": "Beverages", "Coconut milk": "Pantry",
+    "Egg rolls": "Frozen", "Plug in freshener": "Household", "Pad thai": "Other", "Cotton pads": "Personal Care",
+  };
+  for (const [name, cat] of Object.entries(cases)) assert.equal(categoryOf(name), cat, name);
+});
