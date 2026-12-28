@@ -51,3 +51,17 @@ test("shouldDeferRefresh waits for drags and typed text, not for an empty focuse
   assert.equal(shouldDeferRefresh({}), false);
   assert.equal(shouldDeferRefresh(), false);
 });
+
+test("findDuplicate ignores case, spacing and simple plurals, preferring unchecked", async () => {
+  const { findDuplicate } = await import("../src/model.js");
+  const items = [
+    { id: 1, name: "Eggs", checked: true }, { id: 2, name: "eggs", checked: false },
+    { id: 3, name: "Berries" }, { id: 4, name: "Cookie" }, { id: 5, name: "Oat  milk" },
+  ];
+  assert.equal(findDuplicate(items, "egg").id, 2);
+  assert.equal(findDuplicate(items, "berry").id, 3);
+  assert.equal(findDuplicate(items, "cookies").id, 4);
+  assert.equal(findDuplicate(items, " oat milk ").id, 5);
+  assert.equal(findDuplicate(items, "milk"), null);
+  assert.equal(findDuplicate(items, "eggplant"), null);
+});

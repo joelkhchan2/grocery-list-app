@@ -1431,3 +1431,6 @@ details[open] > .store-summary::before { content: "▾"; }
   font-weight: 600;
   cursor: pointer;
 }
+
+/* Briefly highlights the row an "already on the list" message refers to. */
+.row.flash { outline: 3px solid var(--ac); outline-offset: -3px; }

@@ -38,3 +38,14 @@ test("emojiOf uses specific keyword, then category default, then null", () => {
   // category default when no specific keyword: a Pantry item with no keyword hit
   assert.equal(emojiOf("Cornstarch"), "🌽");           // "corn" keyword → produce corn
 });
+
+test("categoryOf matches whole words and lets the actual thing win", () => {
+  const cases = {
+    "Ice cream": "Frozen", "Frozen chicken": "Frozen", "Eggplant": "Produce", "Eggs": "Dairy & Eggs",
+    "Peanut butter": "Pantry", "Shaving cream": "Personal Care", "Toilet paper rolls": "Household",
+    "Hamburger buns": "Bakery", "Chicken broth": "Pantry", "Orange juice": "Beverages",
+    "Potato chips": "Snacks & Candy", "Tuna in water": "Meat & Seafood", "Strawberries": "Produce",
+    "Tomatoes": "Produce", "Pineapple": "Produce", "Pepperoni": "Meat & Seafood",
+  };
+  for (const [name, cat] of Object.entries(cases)) assert.equal(categoryOf(name), cat, name);
+});

@@ -1,7 +1,6 @@
 // Built-in grocery category dictionary for "sort/group by category".
-// Heuristic keyword match on the item name (first matching category wins,
-// in CATEGORY_ORDER order). No external database; expand the keyword lists
-// as needed. Anything unmatched falls into "Other".
+// Heuristic keyword match on whole words in the item name. No external database;
+// expand the keyword lists as needed. Anything unmatched falls into "Other".
 
 export const CATEGORY_ORDER = [
   "Produce",
@@ -18,11 +17,12 @@ export const CATEGORY_ORDER = [
   "Other",
 ];
 
-// Keyword → category. Substrings, lowercase. Order within a list doesn't matter;
-// order BETWEEN categories (CATEGORY_ORDER) decides ties (first match wins).
+// Keyword → category. Whole words, lowercase; plurals are matched automatically, but
+// compound words ("pineapple") need their own entry. See categoryOf for precedence.
 const KEYWORDS = {
-  "Produce": ["apple", "banana", "orange", "grape", "berry", "strawberr", "blueberr",
-    "raspberr", "lettuce", "spinach", "kale", "tomato", "potato", "onion", "garlic",
+  "Produce": ["apple", "banana", "orange", "grape", "berry", "strawberry", "blueberry",
+    "raspberry", "blackberry", "cranberry", "watermelon", "grapefruit", "pineapple",
+    "eggplant", "lettuce", "spinach", "kale", "tomato", "potato", "onion", "garlic",
     "carrot", "celery", "cucumber", "pepper", "broccoli", "cauliflower", "mushroom",
     "avocado", "lemon", "lime", "cilantro", "parsley", "ginger", "corn", "zucchini",
     "squash", "salad", "fruit", "veggie", "vegetable", "lettuce", "cabbage", "peach",
@@ -30,43 +30,58 @@ const KEYWORDS = {
   "Meat & Seafood": ["chicken", "beef", "pork", "turkey", "bacon", "sausage", "steak",
     "ground meat", "ground beef", "lamb", "ham", "salmon", "tuna", "shrimp", "fish",
     "tilapia", "cod", "seafood", "wing", "thigh", "drumstick", "breast", "deli meat",
-    "hot dog", "meatball"],
+    "hot dog", "meatball", "hamburger", "cheeseburger", "pepperoni"],
   "Dairy & Eggs": ["milk", "cheese", "yogurt", "yoghurt", "butter", "cream", "egg",
     "sour cream", "cottage", "mozzarella", "cheddar", "parmesan", "feta", "margarine",
-    "laughing cow", "babybel", "brie"],
+    "laughing cow", "babybel", "brie", "buttermilk", "creamer", "yogourt"],
   "Bakery": ["bread", "bagel", "bun", "tortilla", "croissant", "muffin", "cake", "pita",
-    "roll", "baguette", "naan", "donut", "doughnut", "pastry", "dough", "wrap"],
+    "roll", "baguette", "naan", "donut", "doughnut", "pastry", "dough", "wrap", "sourdough", "cupcake", "pancake", "cheesecake"],
   "Frozen": ["frozen", "ice cream", "pizza", "popsicle", "fries", "freezer", "perogies",
     "waffle"],
   "Pantry": ["rice", "pasta", "noodle", "ramen", "flour", "sugar", "salt", "oil",
     "vinegar", "sauce", "soup", "bean", "lentil", "chickpea", "cereal", "oats", "oatmeal",
     "peanut butter", "jam", "jelly", "honey", "ketchup", "mustard", "mayo", "spice",
     "broth", "stock", "canned", "cracker mix", "coffee", "tea", "syrup", "seasoning",
-    "sekka", "nissin", "instant"],
+    "sekka", "nissin", "instant", "cornstarch", "mayonnaise"],
   "Snacks & Candy": ["chip", "cracker", "cookie", "candy", "chocolate", "granola bar",
     "pretzel", "popcorn", "snack", "trail mix", "vickie", "dorito", "cheeto", "gum",
-    "protein bar", "good crisp", "nut bar", "fruit snack"],
-  "Beverages": ["water", "juice", "soda", " pop", "cola", "beer", "wine", "sparkling",
+    "protein bar", "good crisp", "nut", "nut bar", "fruit snack"],
+  "Beverages": ["water", "juice", "soda", "pop", "ginger ale", "gingerale", "cola", "beer", "wine", "sparkling",
     "gatorade", "energy drink", "kombucha", "smoothie", "premier protein", "protein shake",
     "iced tea", "lemonade", "seltzer"],
   "Household": ["paper towel", "toilet paper", "tissue", "detergent", "soap", "cleaner",
     "bleach", "dish soap", "garbage bag", "foil", "plastic wrap", "ziploc", "sponge",
-    "laundry", "napkin", "dishwasher", "trash bag"],
+    "laundry", "napkin", "dishwasher", "trash bag", "toilet paper roll", "paper towel roll"],
   "Personal Care": ["shampoo", "toothpaste", "deodorant", "razor", "lotion", "sunscreen",
     "floss", "toothbrush", "body wash", "conditioner", "feminine", "vitamin", "medicine",
-    "bandage", "advil", "tylenol"],
-  "Baby & Pet": ["diaper", "baby wipe", "formula", "dog food", "cat food", "pet ", "litter",
+    "bandage", "advil", "tylenol", "shaving cream", "hand cream"],
+  "Baby & Pet": ["diaper", "baby wipe", "formula", "dog food", "cat food", "pet", "litter",
     "baby food", "kibble"],
 };
 
+const MATCHERS = Object.entries(KEYWORDS).flatMap(([cat, kws]) => kws.map((k) => {
+  const plural = k.endsWith("y") ? `|${k.slice(0, -1)}ies` : "";
+  return { cat, re: new RegExp(`\\b(?:${k}(?:s|es)?${plural})\\b`, "g") };
+}));
+
 // Return the category name for an item name (or "Other" if nothing matches).
+// "frozen" anywhere wins. Otherwise the match ending LAST wins, because English puts the
+// actual thing last ("chicken broth" is broth); among equal endings the longest wins
+// ("peanut butter" beats "butter"). Trailing "in …" / "with …" and (asides) are ignored.
 export function categoryOf(name) {
-  const n = ` ${String(name || "").toLowerCase()} `;
-  for (const cat of CATEGORY_ORDER) {
-    const kws = KEYWORDS[cat];
-    if (kws && kws.some((k) => n.includes(k))) return cat;
+  const full = String(name || "").toLowerCase();
+  if (/\bfrozen\b/.test(full)) return "Frozen";
+  const head = full.replace(/\([^)]*\)/g, " ").split(/\s(?:in|with)\s/)[0];
+  let best = null;
+  for (const { cat, re } of MATCHERS) {
+    for (const m of head.matchAll(re)) {
+      const end = m.index + m[0].length;
+      if (!best || end > best.end || (end === best.end && m[0].length > best.len)) {
+        best = { cat, end, len: m[0].length };
+      }
+    }
   }
-  return "Other";
+  return best ? best.cat : "Other";
 }
 
 // Keyword → emoji, ordered most-specific first (first substring match wins). Only ~130
