@@ -7,6 +7,21 @@ export function stepAmount(s, delta) {
   if (!isNumericAmount(s)) return s;
   return String(Math.max(1, parseInt(String(s).trim(), 10) + delta));
 }
+// Same item name? Ignores case, spacing and a simple plural ("egg" / "Eggs", "berry" / "berries").
+export function sameItemName(a, b) {
+  const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const x = norm(a), y = norm(b);
+  if (!x || !y) return false;
+  const plurals = (s) => [s, `${s}s`, `${s}es`, s.replace(/y$/, "ies")];
+  return plurals(x).includes(y) || plurals(y).includes(x);
+}
+
+// The item already on the list under this name, preferring one that is still unchecked.
+export function findDuplicate(items, name) {
+  const hits = (items || []).filter((i) => sameItemName(i.name, name));
+  return hits.find((i) => !i.checked) || hits[0] || null;
+}
+
 export function idsToClear(items) {
   return items.filter(i => i.checked && !i.watch).map(i => i.id);
 }

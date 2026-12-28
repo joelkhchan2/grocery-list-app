@@ -4,7 +4,7 @@ import * as db from "./db.js";
 import { FORMATS, downloadList, toText, copyText } from "./export.js";
 import { renderLists, renderListDetail, renderDeals, renderSuggestions, renderAppearance, showUndo, showSheet, showPrompt, showItemEditor, setMyStores } from "./ui.js";
 import { loadPrefs, savePrefs, applyTheme, applyCustom, resolveActive } from "./theme.js";
-import { isSelfEcho, selfEchoKey, bySortOrder, shouldDeferRefresh } from "./model.js";
+import { isSelfEcho, selfEchoKey, bySortOrder, shouldDeferRefresh, findDuplicate, sameItemName } from "./model.js";
 import { createUndo } from "./undo.js";
 
 const app = document.getElementById("app");
@@ -266,6 +266,39 @@ function addWithUndo(fields, patch) {
   });
 }
 
+// Scroll to a row and flash it, so "already on the list" shows which one.
+function pointTo(id) {
+  const row = app.querySelector(`.row[data-id="${id}"]`);
+  if (!row) return;                                   // hidden by a store filter, or in a closed group
+  row.scrollIntoView({ block: "center" });
+  row.classList.add("flash");
+  setTimeout(() => row.classList.remove("flash"), 1500);
+}
+
+const adding = [];                                    // adds still in flight: [{ listId, name }]
+
+// Add an item unless the list already has it: an open one is pointed out, a checked one is
+// put back on the list (keeping its amount, note and store).
+async function addOnce(fields, patch) {
+  const listId = state.listId;
+  const dupe = findDuplicate(lastItems.filter((i) => i.list_id === listId), fields.name);
+  if (dupe) {
+    if (dupe.checked && !patch) {                     // patch = watch list, which has no checkboxes
+      handlers.onToggleCheck(dupe);
+      setStatus(`Put “${dupe.name}” back on the list.`);
+    } else {
+      setStatus(`“${dupe.name}” is already on the list.`);
+    }
+    pointTo(dupe.id);
+    return;
+  }
+  if (adding.some((a) => a.listId === listId && sameItemName(a.name, fields.name))) return;
+  const entry = { listId, name: fields.name };
+  adding.push(entry);
+  try { await addWithUndo(fields, patch); }
+  finally { adding.splice(adding.indexOf(entry), 1); }
+}
+
 // Check all / Uncheck all: every id passed had the opposite state, so undo flips them back.
 function setChecked(ids, checked) {
   undo.record(state.listId, () => db.checkItems(client, ids, !checked));
@@ -285,14 +318,14 @@ const handlers = {
   onDeleteList: (id) => mutate(() => db.deleteList(client, id), [id]),
   onAddItem: (name) => {
     clearTimeout(addQueryTimer);
-    addWithUndo({ name, amount: "1", note: null });
+    addOnce({ name, amount: "1", note: null });
   },
   onNewWatchList: (name) => mutate(() => db.createList(client, { name, is_watchlist: true })),
   onAddWatchItem: (name) => {
     const n = (name || "").trim();
     if (!n) return;
     // A watch-list item is a standing watch: create it, then flag watch=true so it feeds the watcher.
-    addWithUndo({ name: n, amount: "1", note: null }, { watch: true });
+    addOnce({ name: n, amount: "1", note: null }, { watch: true });
   },
   onToggleCheck: (it) => {
     haptic(8);
@@ -496,7 +529,7 @@ const handlers = {
   },
   onPickSuggestion: (row) => {
     clearTimeout(addQueryTimer);
-    addWithUndo({ name: row.name, amount: row.last_amount || "1", note: row.last_note || null });
+    addOnce({ name: row.name, amount: row.last_amount || "1", note: row.last_note || null });
   },
   onPickTheme: (key) => {
     prefs = { ...prefs, theme: key };

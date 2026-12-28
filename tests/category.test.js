@@ -38,3 +38,25 @@ test("emojiOf uses specific keyword, then category default, then null", () => {
   // category default when no specific keyword: a Pantry item with no keyword hit
   assert.equal(emojiOf("Cornstarch"), "🌽");           // "corn" keyword → produce corn
 });
+
+test("categoryOf matches whole words and lets the actual thing win", () => {
+  const cases = {
+    "Ice cream": "Frozen", "Frozen chicken": "Frozen", "Eggplant": "Produce", "Eggs": "Dairy & Eggs",
+    "Peanut butter": "Pantry", "Shaving cream": "Personal Care", "Toilet paper rolls": "Household",
+    "Hamburger buns": "Bakery", "Chicken broth": "Pantry", "Orange juice": "Beverages",
+    "Potato chips": "Snacks & Candy", "Tuna in water": "Meat & Seafood", "Strawberries": "Produce",
+    "Tomatoes": "Produce", "Pineapple": "Produce", "Pepperoni": "Meat & Seafood",
+  };
+  for (const [name, cat] of Object.entries(cases)) assert.equal(categoryOf(name), cat, name);
+});
+
+test("categoryOf handles preparation words, qualifiers and set phrases", () => {
+  const cases = {
+    "Dried basil": "Pantry", "Fresh basil": "Produce", "Canned tomatoes": "Pantry",
+    "Garlic powder": "Pantry", "Aluminum tray for ham": "Household", "Beef broth, salt reduced": "Pantry",
+    "Medium freezer bags": "Household", "Pizza pops": "Frozen", "Baking soda": "Pantry",
+    "Jalapeño hummus": "Deli & Prepared", "3 in 1 milk tea": "Beverages", "Coconut milk": "Pantry",
+    "Egg rolls": "Frozen", "Plug in freshener": "Household", "Pad thai": "Other", "Cotton pads": "Personal Care",
+  };
+  for (const [name, cat] of Object.entries(cases)) assert.equal(categoryOf(name), cat, name);
+});
