@@ -22,6 +22,16 @@ export function findDuplicate(items, name) {
   return hits.find((i) => !i.checked) || hits[0] || null;
 }
 
+// Apply a new order for SOME rows (one group, or a filtered view) to the full ordering: the
+// reordered ids take over the slots they already occupied, everything else stays put.
+export function mergeReorder(allIds, reordered) {
+  const byKey = new Map(allIds.map((id) => [String(id), id]));
+  const moving = reordered.map(String).filter((k) => byKey.has(k));
+  const slots = new Set(moving);
+  let next = 0;
+  return allIds.map((id) => (slots.has(String(id)) ? byKey.get(moving[next++]) : id));
+}
+
 export function idsToClear(items) {
   return items.filter(i => i.checked && !i.watch).map(i => i.id);
 }

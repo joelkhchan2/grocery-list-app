@@ -4,7 +4,7 @@ import * as db from "./db.js";
 import { FORMATS, downloadList, toText, copyText } from "./export.js";
 import { renderLists, renderListDetail, renderDeals, renderSuggestions, renderAppearance, showUndo, showSheet, showPrompt, showItemEditor, setMyStores } from "./ui.js";
 import { loadPrefs, savePrefs, applyTheme, applyCustom, resolveActive } from "./theme.js";
-import { isSelfEcho, selfEchoKey, bySortOrder, shouldDeferRefresh, findDuplicate, sameItemName } from "./model.js";
+import { isSelfEcho, selfEchoKey, bySortOrder, shouldDeferRefresh, findDuplicate, sameItemName, mergeReorder } from "./model.js";
 import { createUndo } from "./undo.js";
 
 const app = document.getElementById("app");
@@ -39,8 +39,15 @@ mq.addEventListener("change", () => {
 });
 
 let addQueryTimer = null;           // debounce for autocomplete queries
-let sortMode = "manual";            // per-device list sort/group: manual | alpha | store | category
-try { sortMode = localStorage.getItem("glSort") || "manual"; } catch { /* private mode */ }
+let groupMode = "none";             // per-device list grouping: none | category | store
+let orderMode = "manual";           // per-device order within that: manual | alpha
+let categoryFilter = null;          // transient: filter list detail to one category (null = all)
+try {
+  const old = localStorage.getItem("glSort");   // pre-v64 single "sort" setting
+  groupMode = localStorage.getItem("glGroup") || (old === "category" || old === "store" ? old : "none");
+  orderMode = localStorage.getItem("glOrder") || (old === "alpha" ? "alpha" : "manual");
+} catch { /* private mode */ }
+const listView = () => ({ group: groupMode, order: orderMode, category: categoryFilter });
 let haptics = true;                 // per-device: vibrate on check / drag (where supported)
 try { haptics = localStorage.getItem("glHaptics") !== "0"; } catch { /* private mode */ }
 try { const s = localStorage.getItem("glMyStores"); if (s) setMyStores(JSON.parse(s)); } catch { /* private mode */ }
@@ -151,7 +158,7 @@ async function mutateBg(fn) {
 function renderFromMemory() {
   if (state.view !== "detail") return;
   const list = lastLists.find(l => l.id === state.listId);
-  if (list) renderListDetail(app, list, lastItems, handlers, sortMode, lastUsuals, storeFilter);
+  if (list) renderListDetail(app, list, lastItems, handlers, listView(), lastUsuals, storeFilter);
 }
 
 async function doRender() {
@@ -184,7 +191,7 @@ async function doRender() {
     if (!list) { state = { view: "lists", listId: null }; return doRender(); }
     lastItems = items;
     lastUsuals = usuals;
-    renderListDetail(app, list, lastItems, handlers, sortMode, lastUsuals, storeFilter);
+    renderListDetail(app, list, lastItems, handlers, listView(), lastUsuals, storeFilter);
   }
 }
 
@@ -308,8 +315,9 @@ function setChecked(ids, checked) {
 const handlers = {
   canUndo: (listId) => undo.has(listId),
   onUndo: () => runUndo(),
-  onOpenList: (id) => { storeFilter = null; pushView("detail", id); },
+  onOpenList: (id) => { storeFilter = null; categoryFilter = null; pushView("detail", id); },
   onSetStoreFilter: (v) => { storeFilter = v; refresh(); },
+  onSetCategoryFilter: (v) => { categoryFilter = v; refresh(); },
   onOpenSettings: () => pushView("settings"),
   onOpenDeals: () => pushView("deals"),
   onBack: () => { try { history.back(); } catch { state = { view: "lists", listId: null }; refresh(); } },
@@ -354,9 +362,14 @@ const handlers = {
     return mutate(() => db.updateItem(client, it.id, { target_price: n, watch: true }), [it.id]);
   },
   onSetListEmoji: (id, emoji) => mutate(() => db.updateList(client, id, { emoji }), [id]),
-  onSetSort: (mode) => {
-    sortMode = mode;
-    try { localStorage.setItem("glSort", mode); } catch { /* private mode */ }
+  onSetGroup: (mode) => {
+    groupMode = mode;
+    try { localStorage.setItem("glGroup", mode); } catch { /* private mode */ }
+    refresh();
+  },
+  onSetOrder: (mode) => {
+    orderMode = mode;
+    try { localStorage.setItem("glOrder", mode); } catch { /* private mode */ }
     refresh();
   },
   // Tap a row → open the full editor. main.js supplies the move-to-list targets the editor
@@ -388,7 +401,12 @@ const handlers = {
   },
   onCheckAll: (ids) => setChecked(ids, true),
   onUncheckAll: (ids) => setChecked(ids, false),
-  onReorder: (ids) => mutate(() => db.reorderItems(client, ids), ids),
+  // `ids` may be just one group or a filtered view, so fold it into the whole list's order.
+  onReorder: (ids) => {
+    const full = mergeReorder(bySortOrder(lastItems).map((i) => i.id), ids);
+    full.forEach((id, n) => { const t = lastItems.find((i) => i.id === id); if (t) t.sort_order = n; });
+    return mutate(() => db.reorderItems(client, full));
+  },
   onReorderLists: (ids) => mutate(() => db.reorderLists(client, ids), ids),
   onMoveItem: (it, listId) => {
     undo.clear();                                     // undoing an earlier add would delete it over there
@@ -419,7 +437,7 @@ const handlers = {
         }))),
       });
     }
-    if (sortMode === "manual") {
+    if (orderMode === "manual") {
       const ids = bySortOrder(lastItems.filter((i) => !i.checked)).map((i) => i.id);
       opts.push(...moveOpts(it.id, ids, handlers.onReorder));
     }
@@ -458,7 +476,7 @@ const handlers = {
           it.negative_keywords || "",
           (v) => handlers.onSetExcludeKeywords(it, v), { placeholder: "e.g. hamburger, hot dog, bagel" }) },
     ];
-    if (sortMode === "manual") {
+    if (orderMode === "manual") {
       const ids = bySortOrder(lastItems.filter((i) => !i.checked)).map((i) => i.id);
       opts.push(...moveOpts(it.id, ids, handlers.onReorder));
     }

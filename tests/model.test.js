@@ -65,3 +65,10 @@ test("findDuplicate ignores case, spacing and simple plurals, preferring uncheck
   assert.equal(findDuplicate(items, "milk"), null);
   assert.equal(findDuplicate(items, "eggplant"), null);
 });
+
+test("mergeReorder moves only the reordered rows, within the slots they held", async () => {
+  const { mergeReorder } = await import("../src/model.js");
+  assert.deepEqual(mergeReorder([1, 2, 3, 4, 5], ["4", "2"]), [1, 4, 3, 2, 5]);
+  assert.deepEqual(mergeReorder(["a", "b", "c"], ["c", "a", "b"]), ["c", "a", "b"]);
+  assert.deepEqual(mergeReorder(["a", "b"], ["gone", "b", "a"]), ["b", "a"]);
+});

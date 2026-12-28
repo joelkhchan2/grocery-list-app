@@ -1216,8 +1216,10 @@ details[open] > .store-summary::before { content: "▾"; }
   gap: var(--space-3);
   margin: var(--space-2) var(--space-4) var(--space-1);
 }
+.list-controls { flex-wrap: wrap; }
+.list-controls .filter-input { flex-basis: 100%; }
 .sort-select {
-  flex: none;
+  flex: 1;
   min-height: 44px;
   font: inherit;
   font-size: var(--fs-sub);
